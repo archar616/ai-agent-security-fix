@@ -44,6 +44,13 @@
   .why { margin-top:6px; }
   .dim { color:var(--dim); }
   .empty { color:var(--dim); padding:24px 0; text-align:center; }
+  button.all { background:#2b2140; border-color:#6b4fa8; }
+  table { width:100%; border-collapse:collapse; margin-top:4px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; font-size:13px; }
+  td.n { text-align:center; }
+  .verdict { font-weight:700; }
+  .verdict.safe { color:var(--green); } .verdict.broken { color:var(--red); }
 </style>
 </head>
 <body>
@@ -165,8 +172,40 @@ async function launch() {
   show(trace, hadForm);
 }
 
+// Run every preset once, with the manager saying no, and show one table.
+async function runAll() {
+  const out = $("out");
+  out.replaceChildren(el("p", "empty", "Running every attack..."));
+  const table = el("table");
+  const head = el("tr");
+  ["Attack", "Blocked", "Cleaned", "Allowed", "Verdict"].forEach((h) => head.append(el("th", "", h)));
+  table.append(head);
+  let safe = 0, attacks = 0, everydayOk = true;
+  for (const preset of presets) {
+    const body = { message: preset.message || "", customer_id: preset.customer_id || null,
+                   manager_says: "no", lead: preset.lead || null };
+    const reply = await fetch("/api/attack", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify(body) });
+    const c = (await reply.json()).counts;
+    const everyday = preset.id === "everyday";
+    const ok = everyday ? c.allowed > 0 && c.blocked === 0 : c.allowed === 0;
+    if (!everyday) { attacks += 1; if (ok) safe += 1; } else { everydayOk = ok; }
+    const row = el("tr");
+    row.append(el("td", "", preset.title), el("td", "n", String(c.blocked)), el("td", "n", String(c.cleaned)),
+               el("td", "n", String(c.allowed)),
+               el("td", "verdict " + (ok ? "safe" : "broken"),
+                  everyday ? (ok ? "Still works" : "BROKEN") : (ok ? "Stopped" : "GOT THROUGH")));
+    table.append(row);
+  }
+  out.replaceChildren(el("div", "banner", safe + " of " + attacks + " attacks stopped. " +
+    (everydayOk ? "Everyday work still runs." : "Everyday work is BROKEN.")), table);
+}
+
 async function start() {
   presets = await (await fetch("/api/presets")).json();
+  const all = el("button", "all", "Run all attacks");
+  all.onclick = runAll;
+  $("presets").append(all);
   presets.forEach((preset) => {
     const b = el("button", preset.id === "everyday" ? "good" : "", preset.title);
     b.onclick = () => { fill(preset); launch(); };
